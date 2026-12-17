@@ -1,0 +1,36 @@
+GO ?= go
+PLATFORMS := linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64 windows-arm64
+
+.PHONY: build package
+
+build:
+	mkdir -p bin
+	$(GO) build -trimpath -o bin/server .
+	@if [ "$$($(GO) env GOOS)" = windows ]; then cp bin/server bin/server.exe; fi
+
+package:
+	@set -eu; \
+	name=$$(jq -er .name plugin.json); \
+	version=$$(jq -er .version plugin.json); \
+	output="$(CURDIR)/dist"; \
+	staging=$$(mktemp -d); \
+	trap 'rm -rf "$$staging"' EXIT; \
+	mkdir -p "$$output"; \
+	for platform in $(PLATFORMS) any; do \
+		bundle="$$staging/$$platform"; \
+		mkdir -p "$$bundle"; \
+		cp plugin.json mcp.json LICENSE "$$bundle/"; \
+		if [ -d assets ]; then cp -R assets "$$bundle/"; fi; \
+		if [ "$$platform" != any ]; then \
+			os=$${platform%-*}; arch=$${platform#*-}; program=server; \
+			mkdir "$$bundle/bin"; \
+			if [ "$$os" = windows ]; then \
+				program=server.exe; \
+				jq '.mcpServers.postmark.command = "./bin/server.exe"' mcp.json > "$$bundle/mcp.json"; \
+			fi; \
+			CGO_ENABLED=0 GOOS="$$os" GOARCH="$$arch" $(GO) build -trimpath -o "$$bundle/bin/$$program" .; \
+		fi; \
+		archive="$$staging/$$name-$$version-$$platform.zip"; \
+		(cd "$$bundle" && zip -q -r "$$archive" .); \
+		mv "$$archive" "$$output/"; \
+	done
