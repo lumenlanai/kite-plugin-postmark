@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 
 	"github.com/lumenlanai/kite/pluginsdk/server"
 )
@@ -161,7 +162,7 @@ func TestErrorsAndCredentialRedaction(t *testing.T) {
 			&vendorExchange{"GET", "/domains/7", "", 401, `{"ErrorCode":10,"Message":"` + fixtureToken + `"}`}},
 		{"vendor rejection", "get_domain", `{"domainId":7}`, `{"token":"` + fixtureToken + `"}`, "ops_upstream_rejected", "",
 			&vendorExchange{"GET", "/domains/7", "", 404, `{"ErrorCode":12,"Message":"no domain"}`}},
-		{"malformed reply", "get_domain", `{"domainId":7}`, `{"token":"` + fixtureToken + `"}`, "ops_upstream_rejected", "",
+		{"malformed reply", "get_domain", `{"domainId":7}`, `{"token":"` + fixtureToken + `"}`, "ops_outcome_unknown", "",
 			&vendorExchange{"GET", "/domains/7", "", 200, `not JSON`}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -170,6 +171,41 @@ func TestErrorsAndCredentialRedaction(t *testing.T) {
 			var detail struct{ Code, Field string }
 			if json.Unmarshal(result.StructuredContent, &detail) != nil || !result.IsError || detail.Code != test.code || detail.Field != test.field {
 				t.Fatalf("unexpected error result: %+v", result)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name, body, code string
+		status           int
+	}{
+		{"503", `{"ErrorCode":1,"Message":"unavailable"}`, "ops_outcome_unknown", http.StatusServiceUnavailable},
+		{"truncated JSON", `{"ID":7,"Name":`, "ops_outcome_unknown", http.StatusCreated},
+		{"incomplete body", "", "ops_outcome_unknown", http.StatusCreated},
+		{"oversized body", strings.Repeat(" ", 1<<20) + "{}", "ops_outcome_unknown", http.StatusCreated},
+		{"connection interrupted", "", "ops_outcome_unknown", 0},
+		{"mapped 4xx", `{"ErrorCode":10,"Message":"unauthorized"}`, "ops_permission_denied", http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plugin, err := newServer("postmark", "1.0.0", func(req *http.Request) (*http.Response, error) {
+				if req.Method != http.MethodPost || req.URL.Path != "/domains" {
+					t.Fatal("expected a domain creation request")
+				}
+				if tc.status == 0 {
+					return nil, &url.Error{Op: "Post", Err: io.ErrUnexpectedEOF}
+				}
+				var body io.Reader = strings.NewReader(tc.body)
+				if tc.name == "incomplete body" {
+					body = iotest.ErrReader(io.ErrUnexpectedEOF)
+				}
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(body)}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := callMCP(t, plugin, "create_domain", `{"name":"example.test"}`, `{"token":"`+fixtureToken+`"}`)
+			want := map[string]any{"code": tc.code}
+			if !result.IsError || !reflect.DeepEqual(decodeJSON(t, result.StructuredContent), want) {
+				t.Fatalf("create result = %s, want error %s", result.StructuredContent, tc.code)
 			}
 		})
 	}

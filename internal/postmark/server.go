@@ -81,6 +81,11 @@ func (p postmark) handle(ctx context.Context, call server.Call) (server.Result, 
 				}
 				return errorResult("not_found", ""), nil
 			}
+			if upstream.Status >= 500 {
+				return errorResult("ops_outcome_unknown", ""), nil
+			}
+		case errors.Is(err, errUncertainOutcome), errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+			return errorResult("ops_outcome_unknown", ""), nil
 		}
 		return errorResult("ops_upstream_rejected", ""), nil
 	}

@@ -199,7 +199,7 @@ func (p postmark) json(ctx context.Context, cred *OpsCredential, method, path st
 		return &UpstreamError{Status: status, VendorCode: strconv.Itoa(failure.Code), Reason: failure.Message}
 	}
 	if json.Unmarshal(data, result) != nil {
-		return errBadReply
+		return errUncertainOutcome
 	}
 	return nil
 }
