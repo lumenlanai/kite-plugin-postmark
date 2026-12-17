@@ -10,6 +10,8 @@ import (
 	"github.com/lumenlanai/kite/pluginsdk/server"
 )
 
+const previewDeleteDomainTool = "preview_delete_domain"
+
 func NewServer(name, version string) (*server.Server, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
@@ -39,6 +41,7 @@ func newServer(name, version string, do Requester) (*server.Server, error) {
 		{Name: "create_domain", InputSchema: json.RawMessage(createArgs), Call: connector.handle},
 		{Name: "verify_dkim", InputSchema: json.RawMessage(domainArgs), Call: connector.handle},
 		{Name: "verify_return_path", InputSchema: json.RawMessage(domainArgs), Call: connector.handle},
+		{Name: previewDeleteDomainTool, InputSchema: json.RawMessage(domainArgs), Call: connector.handle},
 		{Name: "delete_domain", InputSchema: json.RawMessage(domainArgs), Call: connector.handle},
 	}
 	return server.New(name, version, tools)
@@ -53,7 +56,13 @@ func (p postmark) handle(ctx context.Context, call server.Call) (server.Result, 
 	}
 	cred := OpsCredential{token: []byte(credentials.Token)}
 	defer clear(cred.token)
-	data, err := p.Call(ctx, &cred, call.Name, call.Arguments, "")
+	var data json.RawMessage
+	var err error
+	if call.Name == previewDeleteDomainTool {
+		data, err = p.previewDeleteDomain(ctx, &cred, call.Arguments)
+	} else {
+		data, err = p.Call(ctx, &cred, call.Name, call.Arguments, "")
+	}
 	if err != nil {
 		var input *InputFieldError
 		var upstream *UpstreamError
@@ -62,11 +71,18 @@ func (p postmark) handle(ctx context.Context, call server.Call) (server.Result, 
 			return errorResult("mcp_input_invalid", input.Field), nil
 		case errors.Is(err, ErrInput):
 			return errorResult("mcp_input_invalid", ""), nil
-		case errors.As(err, &upstream) && (upstream.Status == http.StatusUnauthorized || upstream.Status == http.StatusForbidden):
-			return errorResult("ops_permission_denied", ""), nil
-		default:
-			return errorResult("ops_upstream_rejected", ""), nil
+		case errors.As(err, &upstream):
+			if upstream.Status == http.StatusUnauthorized || upstream.Status == http.StatusForbidden {
+				return errorResult("ops_permission_denied", ""), nil
+			}
+			if call.Name == previewDeleteDomainTool && upstream.Status == http.StatusNotFound {
+				if _, frozen := call.Meta[server.MetaPreview]; frozen {
+					return errorResult("ops_preview_stale", ""), nil
+				}
+				return errorResult("not_found", ""), nil
+			}
 		}
+		return errorResult("ops_upstream_rejected", ""), nil
 	}
 	return textResult(data, string(data)), nil
 }

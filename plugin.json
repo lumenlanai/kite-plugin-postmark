@@ -71,6 +71,15 @@
             "en": "Verify return path"
           }
         },
+        "preview_delete_domain": {
+          "server": "postmark",
+          "risk": "read",
+          "label": {
+            "zh": "查看待删除的发信域名",
+            "en": "Preview sending domain deletion"
+          },
+          "internal": true
+        },
         "delete_domain": {
           "server": "postmark",
           "risk": "delete",
@@ -78,7 +87,7 @@
             "zh": "删除发信域名",
             "en": "Delete sending domain"
           },
-          "previewTool": "get_domain"
+          "previewTool": "preview_delete_domain"
         }
       },
       "credentials": {

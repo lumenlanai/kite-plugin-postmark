@@ -39,13 +39,14 @@ func TestToolSchemas(t *testing.T) {
 	}
 	const domain = `{"type":"object","properties":{"domainId":{"type":"integer"}},"required":["domainId"],"additionalProperties":false}`
 	want := map[string]string{
-		"get_account":        `{"type":"object","properties":{},"additionalProperties":false}`,
-		"list_resources":     `{"type":"object","properties":{"kind":{"type":"string","enum":["","mail_domain"]},"cursor":{"type":"string"}},"additionalProperties":false}`,
-		"get_domain":         domain,
-		"create_domain":      `{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}`,
-		"verify_dkim":        domain,
-		"verify_return_path": domain,
-		"delete_domain":      domain,
+		"get_account":           `{"type":"object","properties":{},"additionalProperties":false}`,
+		"list_resources":        `{"type":"object","properties":{"kind":{"type":"string","enum":["","mail_domain"]},"cursor":{"type":"string"}},"additionalProperties":false}`,
+		"get_domain":            domain,
+		"create_domain":         `{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}`,
+		"verify_dkim":           domain,
+		"verify_return_path":    domain,
+		"preview_delete_domain": domain,
+		"delete_domain":         domain,
 	}
 	for _, tool := range reply.Result.Tools {
 		schema, ok := want[tool.Name]
@@ -109,6 +110,42 @@ func TestWriteAndDeleteTools(t *testing.T) {
 			assertSuccess(t, result, test.want)
 		})
 	}
+
+	t.Run("preview_delete_domain", func(t *testing.T) {
+		const wantPreview = `{"summary":{"zh":"删除发信域名","en":"Delete sending domain"},"lines":[],"deletes":[{"kind":"mail_domain","name":"example.test"}]}`
+		for _, test := range []struct {
+			name     string
+			status   int
+			response string
+			frozen   bool
+			wantCode string
+		}{
+			{"valid target", 200, upstreamDomain, false, ""},
+			{"mismatched domain ID", 200, `{"ID":8,"Name":"example.test"}`, false, "ops_upstream_rejected"},
+			{"blank domain name", 200, `{"ID":7,"Name":" \t "}`, false, "ops_upstream_rejected"},
+			{"missing frozen target", 404, `{"ErrorCode":12,"Message":"no domain"}`, true, "ops_preview_stale"},
+			{"missing initial target", 404, `{"ErrorCode":12,"Message":"no domain"}`, false, "not_found"},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				plugin := fixtureServer(t, &vendorExchange{"GET", "/domains/7", "", test.status, test.response})
+				meta := map[string]json.RawMessage{
+					server.MetaCredentials: json.RawMessage(`{"token":"` + fixtureToken + `"}`),
+				}
+				if test.frozen {
+					meta[server.MetaPreview] = json.RawMessage(wantPreview)
+				}
+				result := callMCPWithMeta(t, plugin, "preview_delete_domain", `{"domainId":7}`, meta)
+				if test.wantCode == "" {
+					assertSuccess(t, result, wantPreview)
+					return
+				}
+				want := map[string]any{"code": test.wantCode}
+				if !result.IsError || !reflect.DeepEqual(decodeJSON(t, result.StructuredContent), want) {
+					t.Fatalf("preview result = %s, want error %s", result.StructuredContent, test.wantCode)
+				}
+			})
+		}
+	})
 }
 
 func TestErrorsAndCredentialRedaction(t *testing.T) {
@@ -211,8 +248,19 @@ type toolReply struct {
 
 func callMCP(t *testing.T, plugin *server.Server, tool, args, credentials string) toolReply {
 	t.Helper()
-	request := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s,"_meta":{%q:%s}}}`,
-		tool, args, server.MetaCredentials, credentials)
+	return callMCPWithMeta(t, plugin, tool, args, map[string]json.RawMessage{
+		server.MetaCredentials: json.RawMessage(credentials),
+	})
+}
+
+func callMCPWithMeta(t *testing.T, plugin *server.Server, tool, args string, meta map[string]json.RawMessage) toolReply {
+	t.Helper()
+	metadata, err := json.Marshal(meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":%s,"_meta":%s}}`,
+		tool, args, metadata)
 	var envelope struct {
 		Result *toolReply
 		Error  json.RawMessage

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 type postmark struct{ transport }
@@ -82,7 +83,7 @@ func (p postmark) Call(ctx context.Context, cred *OpsCredential, tool string, ar
 		if input.DomainID <= 0 {
 			return nil, &InputFieldError{Field: "domainId"}
 		}
-		path += "/" + strconv.FormatInt(input.DomainID, 10)
+		path = domainPath(input.DomainID)
 		switch tool {
 		case "get_domain":
 		case "verify_dkim":
@@ -103,6 +104,34 @@ func (p postmark) Call(ctx context.Context, cred *OpsCredential, tool string, ar
 		return json.Marshal(map[string]int64{"id": input.DomainID})
 	}
 	return json.Marshal(result)
+}
+
+func (p postmark) previewDeleteDomain(ctx context.Context, cred *OpsCredential, args json.RawMessage) (json.RawMessage, error) {
+	var input struct {
+		DomainID int64 `json:"domainId"`
+	}
+	if err := decodeArgs(args, &input); err != nil {
+		return nil, err
+	}
+	if input.DomainID <= 0 {
+		return nil, &InputFieldError{Field: "domainId"}
+	}
+	var target postmarkResource
+	if err := p.json(ctx, cred, http.MethodGet, domainPath(input.DomainID), nil, &target); err != nil {
+		return nil, err
+	}
+	if target.ID != input.DomainID || strings.TrimSpace(target.Name) == "" {
+		return nil, errBadReply
+	}
+	return json.Marshal(map[string]any{
+		"summary": map[string]string{"zh": "删除发信域名", "en": "Delete sending domain"},
+		"lines":   []map[string]string{},
+		"deletes": []map[string]string{{"kind": "mail_domain", "name": target.Name}},
+	})
+}
+
+func domainPath(id int64) string {
+	return "/domains/" + strconv.FormatInt(id, 10)
 }
 
 func (p postmark) resources(ctx context.Context, cred *OpsCredential, kind, cursor string) (json.RawMessage, error) {

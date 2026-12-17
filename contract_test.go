@@ -24,6 +24,7 @@ func TestContract(t *testing.T) {
 		{"create_domain", `{"name":""}`, "name"},
 		{"verify_dkim", `{"domainId":0}`, "domainId"},
 		{"verify_return_path", `{"domainId":0}`, "domainId"},
+		{"preview_delete_domain", `{"domainId":0}`, "domainId"},
 		{"delete_domain", `{"domainId":0}`, "domainId"},
 	} {
 		calls = append(calls, contract.Call{
