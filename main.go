@@ -2,12 +2,17 @@ package main
 
 import (
 	"context"
+	_ "embed"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/signal"
 
 	"github.com/lumenlanai/kite-plugin-postmark/internal/postmark"
 )
+
+//go:embed plugin.json
+var manifestJSON []byte
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -19,7 +24,14 @@ func main() {
 }
 
 func serve(ctx context.Context) error {
-	plugin, err := postmark.NewServer("postmark", "1.0.0")
+	var manifest struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(manifestJSON, &manifest); err != nil {
+		return err
+	}
+	plugin, err := postmark.NewServer(manifest.Name, manifest.Version)
 	if err != nil {
 		return err
 	}
