@@ -52,13 +52,23 @@ func (p postmark) Call(ctx context.Context, cred *OpsCredential, tool string, ar
 		return p.resources(ctx, cred, kind, cursor)
 	}
 	var input struct {
-		DomainID int64  `json:"domainId"`
-		Name     string `json:"name"`
-		Kind     string `json:"kind"`
-		Cursor   string `json:"cursor"`
+		DomainID json.RawMessage `json:"domainId"`
+		Name     string          `json:"name"`
+		Kind     string          `json:"kind"`
+		Cursor   string          `json:"cursor"`
 	}
 	if err := decodeArgs(args, &input); err != nil {
 		return nil, err
+	}
+	var domainID int64
+	if tool == "delete_domain" {
+		var err error
+		domainID, err = deleteDomainID(input.DomainID)
+		if err != nil {
+			return nil, err
+		}
+	} else if len(input.DomainID) != 0 && json.Unmarshal(input.DomainID, &domainID) != nil {
+		return nil, ErrInput
 	}
 	if tool == "get_account" {
 		var response struct {
@@ -80,10 +90,10 @@ func (p postmark) Call(ctx context.Context, cred *OpsCredential, tool string, ar
 		method = http.MethodPost
 		body, _ = json.Marshal(map[string]string{"Name": input.Name})
 	} else {
-		if input.DomainID <= 0 {
+		if domainID <= 0 {
 			return nil, &InputFieldError{Field: "domainId"}
 		}
-		path = domainPath(input.DomainID)
+		path = domainPath(domainID)
 		switch tool {
 		case "get_domain":
 		case "verify_dkim":
@@ -101,26 +111,27 @@ func (p postmark) Call(ctx context.Context, cred *OpsCredential, tool string, ar
 		return nil, err
 	}
 	if method == http.MethodDelete {
-		return json.Marshal(map[string]int64{"id": input.DomainID})
+		return json.Marshal(map[string]int64{"id": domainID})
 	}
 	return json.Marshal(result)
 }
 
 func (p postmark) previewDeleteDomain(ctx context.Context, cred *OpsCredential, args json.RawMessage) (json.RawMessage, error) {
 	var input struct {
-		DomainID int64 `json:"domainId"`
+		DomainID json.RawMessage `json:"domainId"`
 	}
 	if err := decodeArgs(args, &input); err != nil {
 		return nil, err
 	}
-	if input.DomainID <= 0 {
-		return nil, &InputFieldError{Field: "domainId"}
-	}
-	var target postmarkResource
-	if err := p.json(ctx, cred, http.MethodGet, domainPath(input.DomainID), nil, &target); err != nil {
+	domainID, err := deleteDomainID(input.DomainID)
+	if err != nil {
 		return nil, err
 	}
-	if target.ID != input.DomainID || strings.TrimSpace(target.Name) == "" {
+	var target postmarkResource
+	if err := p.json(ctx, cred, http.MethodGet, domainPath(domainID), nil, &target); err != nil {
+		return nil, err
+	}
+	if target.ID != domainID || strings.TrimSpace(target.Name) == "" {
 		return nil, errBadReply
 	}
 	return json.Marshal(map[string]any{
@@ -128,6 +139,27 @@ func (p postmark) previewDeleteDomain(ctx context.Context, cred *OpsCredential, 
 		"lines":   []map[string]string{},
 		"deletes": []map[string]string{{"kind": "mail_domain", "name": target.Name}},
 	})
+}
+
+// Resource actions expand $id to a string. Existing callers can still pass an integer.
+func deleteDomainID(raw json.RawMessage) (int64, error) {
+	var id int64
+	if len(raw) != 0 && raw[0] == '"' {
+		var value string
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return 0, &InputFieldError{Field: "domainId"}
+		}
+		parsed, err := strconv.ParseUint(value, 10, 63)
+		if err == nil {
+			id = int64(parsed)
+		}
+	} else if json.Unmarshal(raw, &id) != nil {
+		return 0, &InputFieldError{Field: "domainId"}
+	}
+	if id <= 0 {
+		return 0, &InputFieldError{Field: "domainId"}
+	}
+	return id, nil
 }
 
 func domainPath(id int64) string {
