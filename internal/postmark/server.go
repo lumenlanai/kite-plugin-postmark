@@ -32,6 +32,7 @@ func newServer(name, version string, do Requester) (*server.Server, error) {
 		noArgs     = `{"type":"object","properties":{},"additionalProperties":false}`
 		listArgs   = `{"type":"object","properties":{"kind":{"type":"string","enum":["","mail_domain"]},"cursor":{"type":"string"}},"additionalProperties":false}`
 		domainArgs = `{"type":"object","properties":{"domainId":{"type":"integer"}},"required":["domainId"],"additionalProperties":false}`
+		deleteArgs = `{"type":"object","properties":{"domainId":{"anyOf":[{"type":"integer"},{"type":"string","pattern":"^[0-9]+$"}]}},"required":["domainId"],"additionalProperties":false}`
 		createArgs = `{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}`
 	)
 	tools := []server.Tool{
@@ -41,8 +42,8 @@ func newServer(name, version string, do Requester) (*server.Server, error) {
 		{Name: "create_domain", InputSchema: json.RawMessage(createArgs), Call: connector.handle},
 		{Name: "verify_dkim", InputSchema: json.RawMessage(domainArgs), Call: connector.handle},
 		{Name: "verify_return_path", InputSchema: json.RawMessage(domainArgs), Call: connector.handle},
-		{Name: previewDeleteDomainTool, InputSchema: json.RawMessage(domainArgs), Call: connector.handle},
-		{Name: "delete_domain", InputSchema: json.RawMessage(domainArgs), Call: connector.handle},
+		{Name: previewDeleteDomainTool, InputSchema: json.RawMessage(deleteArgs), Call: connector.handle},
+		{Name: "delete_domain", InputSchema: json.RawMessage(deleteArgs), Call: connector.handle},
 	}
 	return server.New(name, version, tools)
 }

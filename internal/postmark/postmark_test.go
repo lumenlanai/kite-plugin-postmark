@@ -39,6 +39,7 @@ func TestToolSchemas(t *testing.T) {
 		t.Fatal(err)
 	}
 	const domain = `{"type":"object","properties":{"domainId":{"type":"integer"}},"required":["domainId"],"additionalProperties":false}`
+	const deleting = `{"type":"object","properties":{"domainId":{"anyOf":[{"type":"integer"},{"type":"string","pattern":"^[0-9]+$"}]}},"required":["domainId"],"additionalProperties":false}`
 	want := map[string]string{
 		"get_account":           `{"type":"object","properties":{},"additionalProperties":false}`,
 		"list_resources":        `{"type":"object","properties":{"kind":{"type":"string","enum":["","mail_domain"]},"cursor":{"type":"string"}},"additionalProperties":false}`,
@@ -46,8 +47,8 @@ func TestToolSchemas(t *testing.T) {
 		"create_domain":         `{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}`,
 		"verify_dkim":           domain,
 		"verify_return_path":    domain,
-		"preview_delete_domain": domain,
-		"delete_domain":         domain,
+		"preview_delete_domain": deleting,
+		"delete_domain":         deleting,
 	}
 	for _, tool := range reply.Result.Tools {
 		schema, ok := want[tool.Name]
@@ -104,6 +105,8 @@ func TestWriteAndDeleteTools(t *testing.T) {
 			vendorExchange{"PUT", "/domains/7/verifyReturnPath", "", 200, upstreamDomain}},
 		{"delete_domain", `{"domainId":9007199254740993}`, `{"id":9007199254740993}`,
 			vendorExchange{"DELETE", "/domains/9007199254740993", "", 204, ""}},
+		{"delete_domain", `{"domainId":"9007199254740993"}`, `{"id":9007199254740993}`,
+			vendorExchange{"DELETE", "/domains/9007199254740993", "", 204, ""}},
 	} {
 		t.Run(test.tool, func(t *testing.T) {
 			plugin := fixtureServer(t, &test.upstream)
@@ -115,17 +118,19 @@ func TestWriteAndDeleteTools(t *testing.T) {
 	t.Run("preview_delete_domain", func(t *testing.T) {
 		const wantPreview = `{"summary":{"zh":"删除发信域名","en":"Delete sending domain"},"lines":[],"deletes":[{"kind":"mail_domain","name":"example.test"}]}`
 		for _, test := range []struct {
-			name     string
-			status   int
-			response string
-			frozen   bool
-			wantCode string
+			name       string
+			status     int
+			response   string
+			frozen     bool
+			wantCode   string
+			resourceID bool
 		}{
-			{"valid target", 200, upstreamDomain, false, ""},
-			{"mismatched domain ID", 200, `{"ID":8,"Name":"example.test"}`, false, "ops_upstream_rejected"},
-			{"blank domain name", 200, `{"ID":7,"Name":" \t "}`, false, "ops_upstream_rejected"},
-			{"missing frozen target", 404, `{"ErrorCode":12,"Message":"no domain"}`, true, "ops_preview_stale"},
-			{"missing initial target", 404, `{"ErrorCode":12,"Message":"no domain"}`, false, "not_found"},
+			{"valid target", 200, upstreamDomain, false, "", false},
+			{"valid resource ID", 200, upstreamDomain, false, "", true},
+			{"mismatched domain ID", 200, `{"ID":8,"Name":"example.test"}`, false, "ops_upstream_rejected", false},
+			{"blank domain name", 200, `{"ID":7,"Name":" \t "}`, false, "ops_upstream_rejected", false},
+			{"missing frozen target", 404, `{"ErrorCode":12,"Message":"no domain"}`, true, "ops_preview_stale", false},
+			{"missing initial target", 404, `{"ErrorCode":12,"Message":"no domain"}`, false, "not_found", false},
 		} {
 			t.Run(test.name, func(t *testing.T) {
 				plugin := fixtureServer(t, &vendorExchange{"GET", "/domains/7", "", test.status, test.response})
@@ -135,7 +140,11 @@ func TestWriteAndDeleteTools(t *testing.T) {
 				if test.frozen {
 					meta[server.MetaPreview] = json.RawMessage(wantPreview)
 				}
-				result := callMCPWithMeta(t, plugin, "preview_delete_domain", `{"domainId":7}`, meta)
+				args := `{"domainId":7}`
+				if test.resourceID {
+					args = `{"domainId":"7"}`
+				}
+				result := callMCPWithMeta(t, plugin, "preview_delete_domain", args, meta)
 				if test.wantCode == "" {
 					assertSuccess(t, result, wantPreview)
 					return

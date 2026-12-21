@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "postmark",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Sending domains",
   "author": {
     "name": "Lumenlan"
@@ -10,7 +10,7 @@
   "repository": "https://github.com/lumenlanai/kite-plugin-postmark",
   "extensions": {
     "com.lumenlan.kite": {
-      "protocol": "1.0",
+      "protocol": "1.1",
       "toolPrefix": "postmark",
       "displayName": {
         "zh": "Postmark",
@@ -81,6 +81,15 @@
           "internal": true
         },
         "delete_domain": {
+          "resourceAction": {
+            "action": "delete",
+            "kinds": [
+              "mail_domain"
+            ],
+            "arguments": {
+              "domainId": "$id"
+            }
+          },
           "server": "postmark",
           "risk": "delete",
           "label": {
