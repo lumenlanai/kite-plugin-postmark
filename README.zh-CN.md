@@ -6,7 +6,7 @@
 
 ## 连接 Postmark
 
-使用目标账号的 Postmark Account API Token。令牌需有该账号发信域名的管理权限。在云鸢中将它填入 `token` 凭据。插件从 MCP 调用的元数据读取令牌，再通过 HTTPS 请求头 `X-Postmark-Account-Token` 将它发送到 `api.postmarkapp.com`。
+在云鸢中填写目标账号的 **Account API Token**（不是某个 Server 的令牌）。账号所有者和管理员可以在账号的 API Tokens 页找到它。插件拿不到令牌，由云鸢在发往 `api.postmarkapp.com` 的请求上带上。
 
 ## 构建与打包
 
