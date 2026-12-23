@@ -17,8 +17,6 @@ import (
 	"github.com/lumenlanai/kite/pluginsdk/server"
 )
 
-const fixtureToken = "fixture-account-token"
-
 const upstreamDomain = `{"ID":7,"Name":"example.test","SPFVerified":true,"DKIMVerified":true,"ReturnPathDomainVerified":true,"DKIMHost":"dkim.example.test","DKIMTextValue":"public","DKIMPendingHost":"pending.example.test","DKIMPendingTextValue":"pending","ReturnPathDomain":"bounce.example.test","ReturnPathDomainCNAMEValue":"return.example.test","Ignored":1}`
 
 const legacyDomain = `{"ID":7,"Name":"example.test","SPFVerified":true,"DKIMVerified":true,"ReturnPathDomainVerified":true,"DKIMHost":"dkim.example.test","DKIMTextValue":"public","DKIMPendingHost":"pending.example.test","DKIMPendingTextValue":"pending","ReturnPathDomain":"bounce.example.test","ReturnPathDomainCNAMEValue":"return.example.test"}`
@@ -86,7 +84,7 @@ func TestReadTools(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			plugin := fixtureServer(t, &test.upstream)
-			result := callMCP(t, plugin, test.tool, test.args, `{"token":"`+fixtureToken+`"}`)
+			result := callMCP(t, plugin, test.tool, test.args)
 			assertSuccess(t, result, test.want)
 		})
 	}
@@ -110,7 +108,7 @@ func TestWriteAndDeleteTools(t *testing.T) {
 	} {
 		t.Run(test.tool, func(t *testing.T) {
 			plugin := fixtureServer(t, &test.upstream)
-			result := callMCP(t, plugin, test.tool, test.args, `{"token":"`+fixtureToken+`"}`)
+			result := callMCP(t, plugin, test.tool, test.args)
 			assertSuccess(t, result, test.want)
 		})
 	}
@@ -134,9 +132,7 @@ func TestWriteAndDeleteTools(t *testing.T) {
 		} {
 			t.Run(test.name, func(t *testing.T) {
 				plugin := fixtureServer(t, &vendorExchange{"GET", "/domains/7", "", test.status, test.response})
-				meta := map[string]json.RawMessage{
-					server.MetaCredentials: json.RawMessage(`{"token":"` + fixtureToken + `"}`),
-				}
+				meta := map[string]json.RawMessage{}
 				if test.frozen {
 					meta[server.MetaPreview] = json.RawMessage(wantPreview)
 				}
@@ -158,25 +154,24 @@ func TestWriteAndDeleteTools(t *testing.T) {
 	})
 }
 
-func TestErrorsAndCredentialRedaction(t *testing.T) {
+func TestErrors(t *testing.T) {
 	for _, test := range []struct {
-		name, tool, args, credentials, code, field string
-		upstream                                   *vendorExchange
+		name, tool, args, code, field string
+		upstream                      *vendorExchange
 	}{
-		{"missing token", "get_account", `{}`, `{}`, "ops_permission_denied", "", nil},
-		{"bad kind", "list_resources", `{"kind":null}`, `{"token":"` + fixtureToken + `"}`, "mcp_input_invalid", "kind", nil},
-		{"bad cursor", "list_resources", `{"cursor":"10001"}`, `{"token":"` + fixtureToken + `"}`, "mcp_input_invalid", "cursor", nil},
-		{"bad domain ID", "verify_dkim", `{"domainId":-1}`, `{"token":"` + fixtureToken + `"}`, "mcp_input_invalid", "domainId", nil},
-		{"vendor permission", "get_domain", `{"domainId":7}`, `{"token":"` + fixtureToken + `"}`, "ops_permission_denied", "",
-			&vendorExchange{"GET", "/domains/7", "", 401, `{"ErrorCode":10,"Message":"` + fixtureToken + `"}`}},
-		{"vendor rejection", "get_domain", `{"domainId":7}`, `{"token":"` + fixtureToken + `"}`, "ops_upstream_rejected", "",
+		{"bad kind", "list_resources", `{"kind":null}`, "mcp_input_invalid", "kind", nil},
+		{"bad cursor", "list_resources", `{"cursor":"10001"}`, "mcp_input_invalid", "cursor", nil},
+		{"bad domain ID", "verify_dkim", `{"domainId":-1}`, "mcp_input_invalid", "domainId", nil},
+		{"vendor permission", "get_domain", `{"domainId":7}`, "ops_permission_denied", "",
+			&vendorExchange{"GET", "/domains/7", "", 401, `{"ErrorCode":10,"Message":"bad token"}`}},
+		{"vendor rejection", "get_domain", `{"domainId":7}`, "ops_upstream_rejected", "",
 			&vendorExchange{"GET", "/domains/7", "", 404, `{"ErrorCode":12,"Message":"no domain"}`}},
-		{"malformed reply", "get_domain", `{"domainId":7}`, `{"token":"` + fixtureToken + `"}`, "ops_outcome_unknown", "",
+		{"malformed reply", "get_domain", `{"domainId":7}`, "ops_outcome_unknown", "",
 			&vendorExchange{"GET", "/domains/7", "", 200, `not JSON`}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			plugin := fixtureServer(t, test.upstream)
-			result := callMCP(t, plugin, test.tool, test.args, test.credentials)
+			result := callMCP(t, plugin, test.tool, test.args)
 			var detail struct{ Code, Field string }
 			if json.Unmarshal(result.StructuredContent, &detail) != nil || !result.IsError || detail.Code != test.code || detail.Field != test.field {
 				t.Fatalf("unexpected error result: %+v", result)
@@ -211,19 +206,13 @@ func TestErrorsAndCredentialRedaction(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result := callMCP(t, plugin, "create_domain", `{"name":"example.test"}`, `{"token":"`+fixtureToken+`"}`)
+			result := callMCP(t, plugin, "create_domain", `{"name":"example.test"}`)
 			want := map[string]any{"code": tc.code}
 			if !result.IsError || !reflect.DeepEqual(decodeJSON(t, result.StructuredContent), want) {
 				t.Fatalf("create result = %s, want error %s", result.StructuredContent, tc.code)
 			}
 		})
 	}
-	t.Run("encoded credentials in success", func(t *testing.T) {
-		plugin := fixtureServer(t, &vendorExchange{"GET", "/domains/7", "", 200,
-			`{"ID":7,"Name":"fixture-account-token","DKIMHost":"Zml4dHVyZS1hY2NvdW50LXRva2Vu"}`})
-		result := callMCP(t, plugin, "get_domain", `{"domainId":7}`, `{"token":"`+fixtureToken+`"}`)
-		assertSuccess(t, result, `{"ID":7,"Name":"[已隐藏]","SPFVerified":false,"DKIMVerified":false,"ReturnPathDomainVerified":false,"DKIMHost":"[已隐藏]","DKIMTextValue":"","DKIMPendingHost":"","DKIMPendingTextValue":"","ReturnPathDomain":"","ReturnPathDomainCNAMEValue":""}`)
-	})
 }
 
 func fixtureServer(t *testing.T, exchange *vendorExchange) *server.Server {
@@ -245,8 +234,8 @@ func fixtureServer(t *testing.T, exchange *vendorExchange) *server.Server {
 		if err != nil || req.Method != exchange.method || req.URL.RequestURI() != exchange.target || string(body) != exchange.body {
 			t.Errorf("vendor request: %s %s body %q, err %v", req.Method, req.URL.RequestURI(), body, err)
 		}
-		if req.Header.Get("X-Postmark-Account-Token") != fixtureToken || req.Header.Get("Accept") != "application/json" {
-			t.Error("missing Postmark account or Accept header")
+		if req.Header.Get("X-Postmark-Account-Token") != "" || req.Header.Get("Accept") != "application/json" {
+			t.Error("unexpected Postmark account or missing Accept header")
 		}
 		wantContentType := ""
 		if exchange.body != "" {
@@ -291,11 +280,9 @@ type toolReply struct {
 	StructuredContent json.RawMessage
 }
 
-func callMCP(t *testing.T, plugin *server.Server, tool, args, credentials string) toolReply {
+func callMCP(t *testing.T, plugin *server.Server, tool, args string) toolReply {
 	t.Helper()
-	return callMCPWithMeta(t, plugin, tool, args, map[string]json.RawMessage{
-		server.MetaCredentials: json.RawMessage(credentials),
-	})
+	return callMCPWithMeta(t, plugin, tool, args, map[string]json.RawMessage{})
 }
 
 func callMCPWithMeta(t *testing.T, plugin *server.Server, tool, args string, meta map[string]json.RawMessage) toolReply {
@@ -317,9 +304,6 @@ func callMCPWithMeta(t *testing.T, plugin *server.Server, tool, args string, met
 	result := *envelope.Result
 	if len(result.Content) != 1 || result.Content[0].Type != "text" {
 		t.Fatalf("unexpected MCP text content: %+v", result.Content)
-	}
-	if strings.Contains(string(data), fixtureToken) || strings.Contains(string(data), "Zml4dHVyZS1hY2NvdW50LXRva2Vu") {
-		t.Fatal("MCP reply exposed the synthetic credential")
 	}
 	return result
 }

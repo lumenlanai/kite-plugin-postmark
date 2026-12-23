@@ -3,8 +3,11 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/lumenlanai/kite/pluginsdk/contract"
@@ -16,9 +19,8 @@ func TestContract(t *testing.T) {
 	// Exercise the shipped executable without requiring a Postmark account or
 	// an internet connection. The connector tests exercise the success paths.
 	meta := map[string]json.RawMessage{
-		server.MetaCallID:      json.RawMessage(`"contract"`),
-		server.MetaLocale:      json.RawMessage(`"en"`),
-		server.MetaCredentials: json.RawMessage(`{"token":"fixture-account-token"}`),
+		server.MetaCallID: json.RawMessage(`"contract"`),
+		server.MetaLocale: json.RawMessage(`"en"`),
 	}
 	var calls []contract.Call
 	for _, test := range []struct{ name, args, field string }{
@@ -67,8 +69,8 @@ func TestResourceActionManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Protocol != "1.1" {
-		t.Fatalf("plugin protocol = %q, want 1.1", m.Protocol)
+	if m.Protocol != "1.2" {
+		t.Fatalf("plugin protocol = %q, want 1.2", m.Protocol)
 	}
 	want := map[string]*manifest.ResourceAction{
 		"delete_domain": {Action: "delete", Kinds: []string{"mail_domain"}, Arguments: map[string]json.RawMessage{
@@ -94,3 +96,37 @@ func TestResourceActionManifest(t *testing.T) {
 		t.Fatalf("invalid action risk returned %v", err)
 	}
 }
+
+// The fake service stands behind the host: it receives the account token and
+// echoes it, and nothing the plugin returns carries it.
+func TestContractProxy(t *testing.T) {
+	const token = "contract-fixture-token"
+	var sent []string
+	contract.Run(t, contract.Options{
+		Root: ".",
+		Upstream: upstreamFunc(func(req *http.Request) (*http.Response, error) {
+			sent = append(sent, req.Method+" "+req.URL.String()+" "+req.Header.Get("X-Postmark-Account-Token"))
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{},
+				Body: io.NopCloser(strings.NewReader(strings.ReplaceAll(`{"ID":7,"Name":"TOKEN"}`, "TOKEN", token)))}, nil
+		}),
+		Calls: []contract.Call{{
+			Server: "postmark", Tool: "get_domain", Arguments: json.RawMessage(`{"domainId":7}`),
+			Check: func(t *testing.T, result json.RawMessage, err error) {
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(result), token) || !strings.Contains(string(result), `"Name":"**********************"`) {
+					t.Fatalf("plugin returned %s", result)
+				}
+			},
+		}},
+	})
+	want := "GET https://api.postmarkapp.com/domains/7 contract-fixture-token"
+	if len(sent) != 1 || sent[0] != want {
+		t.Fatalf("service received %q, want %q", sent, want)
+	}
+}
+
+type upstreamFunc func(*http.Request) (*http.Response, error)
+
+func (f upstreamFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

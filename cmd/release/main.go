@@ -91,7 +91,7 @@ func build(manifestPath, dist string, tag *string) error {
 	manifestSum := sha256.Sum256(raw)
 	entry := release{
 		Name: m.Name, Version: m.Version, Protocol: m.Extensions.Kite.Protocol,
-		MinCore: "v0.51.0", Source: "official", ManifestSHA256: hex.EncodeToString(manifestSum[:]),
+		MinCore: "v0.52.0", Source: "official", ManifestSHA256: hex.EncodeToString(manifestSum[:]),
 	}
 	for _, platform := range []string{"any", "darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64", "windows-amd64", "windows-arm64"} {
 		filename := m.Name + "-" + m.Version + "-" + platform + ".zip"

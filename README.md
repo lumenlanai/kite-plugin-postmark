@@ -8,10 +8,10 @@ verification, and domain deletion.
 
 ## Connect Postmark
 
-Use a Postmark Account API Token with access to manage sending domains for
-the account you want to connect. Set it as the `token` credential in Kite.
-The plugin reads the credential from MCP call metadata and sends it over HTTPS
-to `api.postmarkapp.com` in the `X-Postmark-Account-Token` header.
+In Kite, enter the **Account API Token** of the account you want to connect (not
+a server token). The account owner and account admins find it on the account's
+API Tokens page. The plugin never receives the token: Kite adds it to each
+request to `api.postmarkapp.com`.
 
 ## Build and package
 

@@ -82,7 +82,7 @@ func releaseFixture(t *testing.T) (string, string, map[string]any) {
 		})
 	}
 	return manifestPath, dist, map[string]any{
-		"name": "postmark", "version": "1.0.0", "protocol": "1.0", "source": "official", "minCore": "v0.51.0",
+		"name": "postmark", "version": "1.0.0", "protocol": "1.0", "source": "official", "minCore": "v0.52.0",
 		"manifestSha256": fmt.Sprintf("%x", sha256.Sum256(manifestBytes)), "artifacts": artifacts,
 	}
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "postmark",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Sending domains",
   "author": {
     "name": "Lumenlan"
@@ -10,7 +10,7 @@
   "repository": "https://github.com/lumenlanai/kite-plugin-postmark",
   "extensions": {
     "com.lumenlan.kite": {
-      "protocol": "1.1",
+      "protocol": "1.2",
       "toolPrefix": "postmark",
       "displayName": {
         "zh": "Postmark",
@@ -99,23 +99,86 @@
           "previewTool": "preview_delete_domain"
         }
       },
-      "credentials": {
-        "type": "api_token",
-        "fields": [
-          {
-            "key": "token",
-            "label": {
-              "zh": "令牌",
-              "en": "Token"
-            },
-            "secret": true,
-            "vaultField": "secret"
+      "connect": {
+        "site": {
+          "id": "postmark",
+          "name": {
+            "zh": "Postmark",
+            "en": "Postmark"
           }
-        ],
-        "help": {
-          "zh": "使用账号令牌管理发信域名。",
-          "en": "Use an account token to manage sending domains."
-        }
+        },
+        "methods": [
+          {
+            "id": "token",
+            "type": "secret",
+            "label": {
+              "zh": "账号令牌",
+              "en": "Account API token"
+            },
+            "help": {
+              "zh": "填账号的 Account API Token，不是某个 Server 的令牌。",
+              "en": "Enter the account’s Account API Token, not a server token."
+            },
+            "guide": {
+              "ways": [
+                {
+                  "title": {
+                    "zh": "手动",
+                    "en": "By hand"
+                  },
+                  "steps": [
+                    {
+                      "text": {
+                        "zh": "用账号所有者或管理员身份登录，打开账号的 API Tokens 页。",
+                        "en": "Sign in as the account owner or an admin and open the account’s API Tokens page."
+                      },
+                      "link": {
+                        "label": {
+                          "zh": "打开 API Tokens 页",
+                          "en": "Open API Tokens"
+                        },
+                        "url": "https://account.postmarkapp.com/api_tokens"
+                      }
+                    },
+                    {
+                      "text": {
+                        "zh": "复制 Account API Token，填到这个页面。",
+                        "en": "Copy the Account API Token and enter it on this page."
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "credentialType": "api_token",
+            "fields": [
+              {
+                "key": "token",
+                "label": {
+                  "zh": "令牌",
+                  "en": "Token"
+                },
+                "secret": true,
+                "vaultField": "secret"
+              }
+            ],
+            "delivery": {
+              "mode": "proxy",
+              "hosts": [
+                "api.postmarkapp.com"
+              ],
+              "header": {
+                "name": "X-Postmark-Account-Token",
+                "prefix": "",
+                "field": "token"
+              }
+            },
+            "account": {
+              "url": "https://api.postmarkapp.com/domains?count=1&offset=0",
+              "field": "Name"
+            }
+          }
+        ]
       }
     }
   }

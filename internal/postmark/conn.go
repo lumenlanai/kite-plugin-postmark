@@ -12,16 +12,15 @@ import (
 
 const apiHost = "api.postmarkapp.com"
 
-type OpsCredential struct{ token []byte }
-
-func redactJSON(data []byte, credential *OpsCredential) ([]byte, error) {
+// normalizeJSON re-encodes a vendor reply, rejecting anything but one JSON value.
+func normalizeJSON(data []byte) ([]byte, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	var value any
 	if decoder.Decode(&value) != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		return nil, errUncertainOutcome
 	}
-	return json.Marshal(redact(value, false, credential.token))
+	return json.Marshal(value)
 }
 
 type Requester func(*http.Request) (*http.Response, error)
@@ -49,7 +48,7 @@ type transport struct {
 	do Requester
 }
 
-func (tr transport) request(req *http.Request, credential *OpsCredential) (int, []byte, error) {
+func (tr transport) request(req *http.Request) (int, []byte, error) {
 	if req.URL.Scheme != "https" || req.URL.User != nil || req.URL.Hostname() != apiHost {
 		return 0, nil, ErrInput
 	}
@@ -72,7 +71,7 @@ func (tr transport) request(req *http.Request, credential *OpsCredential) (int, 
 	if status == http.StatusNoContent || status == http.StatusResetContent {
 		return status, []byte("{}"), nil
 	}
-	clean, err := redactJSON(body, credential)
+	clean, err := normalizeJSON(body)
 	if err != nil && !success {
 		return status, []byte("{}"), nil
 	}
@@ -102,12 +101,11 @@ func nextPage(cursor string) (int, error) {
 	return page, nil
 }
 
-func tokenRequest(ctx context.Context, method, endpoint string, body []byte, cred *OpsCredential) (*http.Request, error) {
+func apiRequest(ctx context.Context, method, endpoint string, body []byte) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, ErrInput
 	}
-	req.Header.Set("X-Postmark-Account-Token", string(cred.token))
 	req.Header.Set("Accept", "application/json")
 	if len(body) > 0 {
 		req.Header.Set("Content-Type", "application/json")

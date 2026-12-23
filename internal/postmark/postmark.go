@@ -33,7 +33,7 @@ type postmarkDomain struct {
 	ReturnPathDomainCNAME string `json:"ReturnPathDomainCNAMEValue"`
 }
 
-func (p postmark) Call(ctx context.Context, cred *OpsCredential, tool string, args json.RawMessage, _ string) (json.RawMessage, error) {
+func (p postmark) Call(ctx context.Context, tool string, args json.RawMessage, _ string) (json.RawMessage, error) {
 	if tool == "list_resources" {
 		var input struct {
 			Kind   json.RawMessage `json:"kind"`
@@ -49,7 +49,7 @@ func (p postmark) Call(ctx context.Context, cred *OpsCredential, tool string, ar
 		if len(input.Cursor) != 0 && (input.Cursor[0] != '"' || json.Unmarshal(input.Cursor, &cursor) != nil) {
 			return nil, &InputFieldError{Field: "cursor"}
 		}
-		return p.resources(ctx, cred, kind, cursor)
+		return p.resources(ctx, kind, cursor)
 	}
 	var input struct {
 		DomainID json.RawMessage `json:"domainId"`
@@ -75,7 +75,7 @@ func (p postmark) Call(ctx context.Context, cred *OpsCredential, tool string, ar
 			Total   int                `json:"TotalCount"`
 			Domains []postmarkResource `json:"Domains"`
 		}
-		err := p.json(ctx, cred, http.MethodGet, "/domains?count=1&offset=0", nil, &response)
+		err := p.json(ctx, http.MethodGet, "/domains?count=1&offset=0", nil, &response)
 		if err != nil {
 			return nil, err
 		}
@@ -107,7 +107,7 @@ func (p postmark) Call(ctx context.Context, cred *OpsCredential, tool string, ar
 		}
 	}
 	var result postmarkDomain
-	if err := p.json(ctx, cred, method, path, body, &result); err != nil {
+	if err := p.json(ctx, method, path, body, &result); err != nil {
 		return nil, err
 	}
 	if method == http.MethodDelete {
@@ -116,7 +116,7 @@ func (p postmark) Call(ctx context.Context, cred *OpsCredential, tool string, ar
 	return json.Marshal(result)
 }
 
-func (p postmark) previewDeleteDomain(ctx context.Context, cred *OpsCredential, args json.RawMessage) (json.RawMessage, error) {
+func (p postmark) previewDeleteDomain(ctx context.Context, args json.RawMessage) (json.RawMessage, error) {
 	var input struct {
 		DomainID json.RawMessage `json:"domainId"`
 	}
@@ -128,7 +128,7 @@ func (p postmark) previewDeleteDomain(ctx context.Context, cred *OpsCredential, 
 		return nil, err
 	}
 	var target postmarkResource
-	if err := p.json(ctx, cred, http.MethodGet, domainPath(domainID), nil, &target); err != nil {
+	if err := p.json(ctx, http.MethodGet, domainPath(domainID), nil, &target); err != nil {
 		return nil, err
 	}
 	if target.ID != domainID || strings.TrimSpace(target.Name) == "" {
@@ -166,7 +166,7 @@ func domainPath(id int64) string {
 	return "/domains/" + strconv.FormatInt(id, 10)
 }
 
-func (p postmark) resources(ctx context.Context, cred *OpsCredential, kind, cursor string) (json.RawMessage, error) {
+func (p postmark) resources(ctx context.Context, kind, cursor string) (json.RawMessage, error) {
 	const pageSize = 50
 	if kind != "" && kind != "mail_domain" {
 		return nil, &InputFieldError{Field: "kind"}
@@ -181,7 +181,7 @@ func (p postmark) resources(ctx context.Context, cred *OpsCredential, kind, curs
 		Total   int                `json:"TotalCount"`
 		Domains []postmarkResource `json:"Domains"`
 	}
-	if err := p.json(ctx, cred, http.MethodGet, postmarkPage("/domains", pageSize, offset), nil, &response); err != nil {
+	if err := p.json(ctx, http.MethodGet, postmarkPage("/domains", pageSize, offset), nil, &response); err != nil {
 		return nil, err
 	}
 	result.Total = response.Total
@@ -212,12 +212,12 @@ func postmarkPage(path string, count, offset int) string {
 	return path + "?count=" + strconv.Itoa(count) + "&offset=" + strconv.Itoa(offset)
 }
 
-func (p postmark) json(ctx context.Context, cred *OpsCredential, method, path string, body []byte, result any) error {
-	req, err := tokenRequest(ctx, method, "https://"+apiHost+path, body, cred)
+func (p postmark) json(ctx context.Context, method, path string, body []byte, result any) error {
+	req, err := apiRequest(ctx, method, "https://"+apiHost+path, body)
 	if err != nil {
 		return err
 	}
-	status, data, err := p.request(req, cred)
+	status, data, err := p.request(req)
 	if err != nil {
 		return err
 	}

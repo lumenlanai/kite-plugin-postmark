@@ -13,17 +13,20 @@ import (
 const previewDeleteDomainTool = "preview_delete_domain"
 
 func NewServer(name, version string) (*server.Server, error) {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
-	transport.MaxResponseHeaderBytes = 64 << 10
+	return newServer(name, version, send)
+}
+
+// send hands a request to the host of the tool call that built it. The host
+// adds the account token and returns redirects as they are.
+func send(req *http.Request) (*http.Response, error) {
 	client := &http.Client{
-		Transport: transport,
+		Transport: server.Transport(req.Context()),
 		Timeout:   60 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
-	return newServer(name, version, client.Do)
+	return client.Do(req)
 }
 
 func newServer(name, version string, do Requester) (*server.Server, error) {
@@ -49,20 +52,12 @@ func newServer(name, version string, do Requester) (*server.Server, error) {
 }
 
 func (p postmark) handle(ctx context.Context, call server.Call) (server.Result, error) {
-	var credentials struct {
-		Token string `json:"token"`
-	}
-	if json.Unmarshal(call.Meta[server.MetaCredentials], &credentials) != nil || credentials.Token == "" {
-		return errorResult("ops_permission_denied", ""), nil
-	}
-	cred := OpsCredential{token: []byte(credentials.Token)}
-	defer clear(cred.token)
 	var data json.RawMessage
 	var err error
 	if call.Name == previewDeleteDomainTool {
-		data, err = p.previewDeleteDomain(ctx, &cred, call.Arguments)
+		data, err = p.previewDeleteDomain(ctx, call.Arguments)
 	} else {
-		data, err = p.Call(ctx, &cred, call.Name, call.Arguments, "")
+		data, err = p.Call(ctx, call.Name, call.Arguments, "")
 	}
 	if err != nil {
 		var input *InputFieldError
