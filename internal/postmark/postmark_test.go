@@ -20,6 +20,7 @@ import (
 const upstreamDomain = `{"ID":7,"Name":"example.test","SPFVerified":true,"DKIMVerified":true,"ReturnPathDomainVerified":true,"DKIMHost":"dkim.example.test","DKIMTextValue":"public","DKIMPendingHost":"pending.example.test","DKIMPendingTextValue":"pending","ReturnPathDomain":"bounce.example.test","ReturnPathDomainCNAMEValue":"return.example.test","Ignored":1}`
 
 const legacyDomain = `{"ID":7,"Name":"example.test","SPFVerified":true,"DKIMVerified":true,"ReturnPathDomainVerified":true,"DKIMHost":"dkim.example.test","DKIMTextValue":"public","DKIMPendingHost":"pending.example.test","DKIMPendingTextValue":"pending","ReturnPathDomain":"bounce.example.test","ReturnPathDomainCNAMEValue":"return.example.test"}`
+const createdDomain = `{"ID":7,"Name":"example.test","SPFVerified":true,"DKIMVerified":true,"ReturnPathDomainVerified":true,"DKIMHost":"dkim.example.test","DKIMTextValue":"public","DKIMPendingHost":"pending.example.test","DKIMPendingTextValue":"pending","ReturnPathDomain":"bounce.example.test","ReturnPathDomainCNAMEValue":"return.example.test","created":[{"kind":"mail_domain","id":"7"}]}`
 
 func TestToolSchemas(t *testing.T) {
 	plugin := fixtureServer(t, nil)
@@ -42,7 +43,7 @@ func TestToolSchemas(t *testing.T) {
 		"get_account":           `{"type":"object","properties":{},"additionalProperties":false}`,
 		"list_resources":        `{"type":"object","properties":{"kind":{"type":"string","enum":["","mail_domain"]},"cursor":{"type":"string"}},"additionalProperties":false}`,
 		"get_domain":            domain,
-		"create_domain":         `{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}`,
+		"create_domain":         `{"type":"object","properties":{"name":{"type":"string","title":"Domain"}},"required":["name"],"additionalProperties":false}`,
 		"verify_dkim":           domain,
 		"verify_return_path":    domain,
 		"preview_delete_domain": deleting,
@@ -95,7 +96,7 @@ func TestWriteAndDeleteTools(t *testing.T) {
 		tool, args, want string
 		upstream         vendorExchange
 	}{
-		{"create_domain", `{"name":"example.test"}`, legacyDomain,
+		{"create_domain", `{"name":"example.test"}`, createdDomain,
 			vendorExchange{"POST", "/domains", `{"Name":"example.test"}`, 201, upstreamDomain}},
 		{"verify_dkim", `{"domainId":7}`, legacyDomain,
 			vendorExchange{"PUT", "/domains/7/verifyDkim", "", 200, upstreamDomain}},
@@ -114,7 +115,7 @@ func TestWriteAndDeleteTools(t *testing.T) {
 	}
 
 	t.Run("preview_delete_domain", func(t *testing.T) {
-		const wantPreview = `{"summary":{"zh":"删除发信域名","en":"Delete sending domain"},"lines":[],"deletes":[{"kind":"mail_domain","name":"example.test"}]}`
+		const wantPreview = `{"summary":{"zh":"删除发信域名","en":"Delete sending domain"},"lines":[],"deletes":[{"kind":"mail_domain","id":"7","name":"example.test"}]}`
 		for _, test := range []struct {
 			name       string
 			status     int
@@ -188,6 +189,8 @@ func TestErrors(t *testing.T) {
 		{"oversized body", strings.Repeat(" ", 1<<20) + "{}", "ops_outcome_unknown", http.StatusCreated},
 		{"connection interrupted", "", "ops_outcome_unknown", 0},
 		{"mapped 4xx", `{"ErrorCode":10,"Message":"unauthorized"}`, "ops_permission_denied", http.StatusUnauthorized},
+		{"missing created domain ID", `{"Name":"example.test"}`, "ops_outcome_unknown", http.StatusCreated},
+		{"zero created domain ID", `{"ID":0,"Name":"example.test"}`, "ops_outcome_unknown", http.StatusCreated},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plugin, err := newServer("postmark", "1.0.0", func(req *http.Request) (*http.Response, error) {
