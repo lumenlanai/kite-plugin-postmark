@@ -19,7 +19,7 @@ import (
 
 func TestBuildRelease(t *testing.T) {
 	manifestPath, dist, expected := releaseFixture(t)
-	matchingTag := "v1.0.0"
+	matchingTag := "v1.4.0"
 	for _, tag := range []*string{nil, &matchingTag} {
 		if err := build(manifestPath, dist, tag); err != nil {
 			t.Fatal(err)
@@ -49,7 +49,7 @@ func TestBuildRelease(t *testing.T) {
 func TestBuildRejectsMismatchedTag(t *testing.T) {
 	manifestPath, dist, _ := releaseFixture(t)
 	for _, tag := range []string{"v1.0.1", ""} {
-		if err := build(manifestPath, dist, &tag); err == nil || !strings.Contains(err.Error(), `must equal "v1.0.0"`) {
+		if err := build(manifestPath, dist, &tag); err == nil || !strings.Contains(err.Error(), `must equal "v1.4.0"`) {
 			t.Fatalf("unexpected error for release tag %q: %v", tag, err)
 		}
 		for _, filename := range []string{"release.json", "plugin.json"} {
@@ -181,25 +181,25 @@ func releaseFixture(t *testing.T) (string, string, map[string]any) {
 		t.Fatal(err)
 	}
 	manifestPath := filepath.Join(root, "plugin.json")
-	manifestBytes := []byte("{\n  \"name\": \"postmark\", \"version\": \"1.0.0\",\n  \"extensions\": {\"com.lumenlan.kite\": {\"protocol\": \"1.3\"}}\n}\n")
+	manifestBytes := []byte("{\n  \"name\": \"postmark\", \"version\": \"1.4.0\",\n  \"extensions\": {\"com.lumenlan.kite\": {\"protocol\": \"1.3\"}}\n}\n")
 	if err := os.WriteFile(manifestPath, manifestBytes, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var artifacts []any
 	for _, platform := range []string{"any", "darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64", "windows-amd64", "windows-arm64"} {
-		filename := "postmark-1.0.0-" + platform + ".zip"
+		filename := "postmark-1.4.0-" + platform + ".zip"
 		content := []byte("fixture for " + platform)
 		if err := os.WriteFile(filepath.Join(dist, filename), content, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		artifacts = append(artifacts, map[string]any{
 			"platform": platform,
-			"url":      "https://plugins.lumenlan.com/v1/packages/postmark/1.0.0/" + filename,
+			"url":      "https://plugins.lumenlan.com/v1/packages/postmark/1.4.0/" + filename,
 			"sha256":   fmt.Sprintf("%x", sha256.Sum256(content)),
 		})
 	}
 	return manifestPath, dist, map[string]any{
-		"name": "postmark", "version": "1.0.0", "protocol": "1.3", "source": "official", "minCore": "v0.53.0",
+		"name": "postmark", "version": "1.4.0", "protocol": "1.3", "source": "official", "minCore": "v0.53.0",
 		"manifestSha256": fmt.Sprintf("%x", sha256.Sum256(manifestBytes)), "artifacts": artifacts,
 	}
 }
