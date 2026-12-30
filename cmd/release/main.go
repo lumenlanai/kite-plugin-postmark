@@ -82,8 +82,8 @@ func build(manifestPath, dist string, tag *string) error {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return fmt.Errorf("decode plugin.json: %w", err)
 	}
-	if !namePattern.MatchString(m.Name) || !versionPattern.MatchString(m.Version) || m.Extensions.Kite.Protocol == "" {
-		return errors.New("plugin.json must declare a valid name, version, and Kite protocol")
+	if !namePattern.MatchString(m.Name) || !versionPattern.MatchString(m.Version) || m.Extensions.Kite.Protocol != "1.3" {
+		return errors.New("plugin.json must declare a valid name, version, and Kite protocol 1.3")
 	}
 	if tag != nil && *tag != "v"+m.Version {
 		return fmt.Errorf("release tag %q must equal %q", *tag, "v"+m.Version)
@@ -91,7 +91,7 @@ func build(manifestPath, dist string, tag *string) error {
 	manifestSum := sha256.Sum256(raw)
 	entry := release{
 		Name: m.Name, Version: m.Version, Protocol: m.Extensions.Kite.Protocol,
-		MinCore: "v0.52.0", Source: "official", ManifestSHA256: hex.EncodeToString(manifestSum[:]),
+		MinCore: "v0.53.0", Source: "official", ManifestSHA256: hex.EncodeToString(manifestSum[:]),
 	}
 	for _, platform := range []string{"any", "darwin-amd64", "darwin-arm64", "linux-amd64", "linux-arm64", "windows-amd64", "windows-arm64"} {
 		filename := m.Name + "-" + m.Version + "-" + platform + ".zip"
