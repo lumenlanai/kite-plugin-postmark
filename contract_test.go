@@ -69,8 +69,15 @@ func TestResourceActionManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Protocol != "1.2" {
-		t.Fatalf("plugin protocol = %q, want 1.2", m.Protocol)
+	if m.Protocol != "1.3" {
+		t.Fatalf("plugin protocol = %q, want 1.3", m.Protocol)
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatalf("manifest validation failed: %v", err)
+	}
+	createDomain := m.Tools["create_domain"]
+	if !reflect.DeepEqual(createDomain.Creates, []string{"mail_domain"}) {
+		t.Fatalf("create_domain creates = %v, want [mail_domain]", createDomain.Creates)
 	}
 	want := map[string]*manifest.ResourceAction{
 		"delete_domain": {Action: "delete", Kinds: []string{"mail_domain"}, Arguments: map[string]json.RawMessage{

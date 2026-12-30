@@ -25,12 +25,13 @@ type postmarkResource struct {
 
 type postmarkDomain struct {
 	postmarkResource
-	DKIMHost              string `json:"DKIMHost"`
-	DKIMTextValue         string `json:"DKIMTextValue"`
-	DKIMPendingHost       string `json:"DKIMPendingHost"`
-	DKIMPendingTextValue  string `json:"DKIMPendingTextValue"`
-	ReturnPathDomain      string `json:"ReturnPathDomain"`
-	ReturnPathDomainCNAME string `json:"ReturnPathDomainCNAMEValue"`
+	DKIMHost              string       `json:"DKIMHost"`
+	DKIMTextValue         string       `json:"DKIMTextValue"`
+	DKIMPendingHost       string       `json:"DKIMPendingHost"`
+	DKIMPendingTextValue  string       `json:"DKIMPendingTextValue"`
+	ReturnPathDomain      string       `json:"ReturnPathDomain"`
+	ReturnPathDomainCNAME string       `json:"ReturnPathDomainCNAMEValue"`
+	Created               []OpsCreated `json:"created,omitempty"`
 }
 
 func (p postmark) Call(ctx context.Context, tool string, args json.RawMessage, _ string) (json.RawMessage, error) {
@@ -113,6 +114,12 @@ func (p postmark) Call(ctx context.Context, tool string, args json.RawMessage, _
 	if method == http.MethodDelete {
 		return json.Marshal(map[string]int64{"id": domainID})
 	}
+	if tool == "create_domain" {
+		if result.ID <= 0 {
+			return nil, errUncertainOutcome
+		}
+		result.Created = []OpsCreated{{Kind: "mail_domain", ID: strconv.FormatInt(result.ID, 10)}}
+	}
 	return json.Marshal(result)
 }
 
@@ -137,7 +144,7 @@ func (p postmark) previewDeleteDomain(ctx context.Context, args json.RawMessage)
 	return json.Marshal(map[string]any{
 		"summary": map[string]string{"zh": "删除发信域名", "en": "Delete sending domain"},
 		"lines":   []map[string]string{},
-		"deletes": []map[string]string{{"kind": "mail_domain", "name": target.Name}},
+		"deletes": []map[string]string{{"kind": "mail_domain", "id": strconv.FormatInt(target.ID, 10), "name": target.Name}},
 	})
 }
 

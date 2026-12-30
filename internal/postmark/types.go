@@ -41,6 +41,11 @@ type OpsTerminal struct {
 	Joinable bool   `json:"joinable"`
 }
 
+type OpsCreated struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+}
+
 type OpsResource struct {
 	Terminal        *OpsTerminal `json:"terminal,omitempty"`
 	PublicAddresses []string     `json:"publicAddresses,omitempty"`

@@ -36,7 +36,7 @@ func newServer(name, version string, do Requester) (*server.Server, error) {
 		listArgs   = `{"type":"object","properties":{"kind":{"type":"string","enum":["","mail_domain"]},"cursor":{"type":"string"}},"additionalProperties":false}`
 		domainArgs = `{"type":"object","properties":{"domainId":{"type":"integer"}},"required":["domainId"],"additionalProperties":false}`
 		deleteArgs = `{"type":"object","properties":{"domainId":{"anyOf":[{"type":"integer"},{"type":"string","pattern":"^[0-9]+$"}]}},"required":["domainId"],"additionalProperties":false}`
-		createArgs = `{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}`
+		createArgs = `{"type":"object","properties":{"name":{"type":"string","title":"Domain"}},"required":["name"],"additionalProperties":false}`
 	)
 	tools := []server.Tool{
 		{Name: "get_account", InputSchema: json.RawMessage(noArgs), Call: connector.handle},
