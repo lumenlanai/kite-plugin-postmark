@@ -10,7 +10,11 @@ import (
 	"github.com/lumenlanai/kite/pluginsdk/server"
 )
 
-const previewDeleteDomainTool = "preview_delete_domain"
+const (
+	previewVerifyDKIMTool       = "preview_verify_dkim"
+	previewVerifyReturnPathTool = "preview_verify_return_path"
+	previewDeleteDomainTool     = "preview_delete_domain"
+)
 
 func NewServer(name, version string) (*server.Server, error) {
 	return newServer(name, version, send)
@@ -33,10 +37,10 @@ func newServer(name, version string, do Requester) (*server.Server, error) {
 	connector := postmark{transport{do: do}}
 	const (
 		noArgs     = `{"type":"object","properties":{},"additionalProperties":false}`
-		listArgs   = `{"type":"object","properties":{"kind":{"type":"string","enum":["","mail_domain"]},"cursor":{"type":"string"}},"additionalProperties":false}`
-		domainArgs = `{"type":"object","properties":{"domainId":{"type":"integer"}},"required":["domainId"],"additionalProperties":false}`
-		deleteArgs = `{"type":"object","properties":{"domainId":{"anyOf":[{"type":"integer"},{"type":"string","pattern":"^[0-9]+$"}]}},"required":["domainId"],"additionalProperties":false}`
-		createArgs = `{"type":"object","properties":{"name":{"type":"string","title":"Domain"}},"required":["name"],"additionalProperties":false}`
+		listArgs   = `{"type":"object","properties":{"kind":{"type":"string","enum":["","mail_domain"],"description":"Resource kind; omit or use mail_domain."},"cursor":{"type":"string","description":"Page number returned as next by the previous list_resources call."}},"additionalProperties":false}`
+		domainArgs = `{"type":"object","properties":{"domainId":{"type":"integer","title":"Domain ID","description":"Postmark sending domain ID."}},"required":["domainId"],"additionalProperties":false}`
+		deleteArgs = `{"type":"object","properties":{"domainId":{"anyOf":[{"type":"integer"},{"type":"string","pattern":"^[0-9]+$"}],"title":"Domain ID","description":"Postmark sending domain ID, as a positive integer or numeric string."}},"required":["domainId"],"additionalProperties":false}`
+		createArgs = `{"type":"object","properties":{"name":{"type":"string","title":"Domain","description":"Sending domain name to create."}},"required":["name"],"additionalProperties":false}`
 	)
 	tools := []server.Tool{
 		{Name: "get_account", InputSchema: json.RawMessage(noArgs), Call: connector.handle},
@@ -45,6 +49,8 @@ func newServer(name, version string, do Requester) (*server.Server, error) {
 		{Name: "create_domain", InputSchema: json.RawMessage(createArgs), Call: connector.handle},
 		{Name: "verify_dkim", InputSchema: json.RawMessage(domainArgs), Call: connector.handle},
 		{Name: "verify_return_path", InputSchema: json.RawMessage(domainArgs), Call: connector.handle},
+		{Name: previewVerifyDKIMTool, InputSchema: json.RawMessage(domainArgs), Call: connector.handle},
+		{Name: previewVerifyReturnPathTool, InputSchema: json.RawMessage(domainArgs), Call: connector.handle},
 		{Name: previewDeleteDomainTool, InputSchema: json.RawMessage(deleteArgs), Call: connector.handle},
 		{Name: "delete_domain", InputSchema: json.RawMessage(deleteArgs), Call: connector.handle},
 	}
@@ -54,9 +60,14 @@ func newServer(name, version string, do Requester) (*server.Server, error) {
 func (p postmark) handle(ctx context.Context, call server.Call) (server.Result, error) {
 	var data json.RawMessage
 	var err error
-	if call.Name == previewDeleteDomainTool {
+	switch call.Name {
+	case previewVerifyDKIMTool:
+		data, err = p.previewVerifyDKIM(ctx, call.Arguments)
+	case previewVerifyReturnPathTool:
+		data, err = p.previewVerifyReturnPath(ctx, call.Arguments)
+	case previewDeleteDomainTool:
 		data, err = p.previewDeleteDomain(ctx, call.Arguments)
-	} else {
+	default:
 		data, err = p.Call(ctx, call.Name, call.Arguments, "")
 	}
 	if err != nil {
@@ -71,7 +82,7 @@ func (p postmark) handle(ctx context.Context, call server.Call) (server.Result, 
 			if upstream.Status == http.StatusUnauthorized || upstream.Status == http.StatusForbidden {
 				return errorResult("ops_permission_denied", ""), nil
 			}
-			if call.Name == previewDeleteDomainTool && upstream.Status == http.StatusNotFound {
+			if isPreviewTool(call.Name) && upstream.Status == http.StatusNotFound {
 				if _, frozen := call.Meta[server.MetaPreview]; frozen {
 					return errorResult("ops_preview_stale", ""), nil
 				}
@@ -86,6 +97,14 @@ func (p postmark) handle(ctx context.Context, call server.Call) (server.Result, 
 		return errorResult("ops_upstream_rejected", ""), nil
 	}
 	return textResult(data, string(data)), nil
+}
+
+func isPreviewTool(name string) bool {
+	switch name {
+	case previewVerifyDKIMTool, previewVerifyReturnPathTool, previewDeleteDomainTool:
+		return true
+	}
+	return false
 }
 
 func errorResult(code, field string) server.Result {

@@ -148,6 +148,39 @@ func (p postmark) previewDeleteDomain(ctx context.Context, args json.RawMessage)
 	})
 }
 
+func (p postmark) previewVerifyDomain(ctx context.Context, args json.RawMessage, summaryZH, summaryEN string) (json.RawMessage, error) {
+	var input struct {
+		DomainID json.RawMessage `json:"domainId"`
+	}
+	if err := decodeArgs(args, &input); err != nil {
+		return nil, err
+	}
+	domainID, err := verifyDomainID(input.DomainID)
+	if err != nil {
+		return nil, err
+	}
+	var target postmarkResource
+	if err := p.json(ctx, http.MethodGet, domainPath(domainID), nil, &target); err != nil {
+		return nil, err
+	}
+	name := strings.TrimSpace(target.Name)
+	if target.ID != domainID || name == "" {
+		return nil, errBadReply
+	}
+	return json.Marshal(map[string]any{
+		"summary": map[string]string{"zh": summaryZH, "en": summaryEN},
+		"lines":   []map[string]string{{"zh": "发信域名：" + name, "en": "Sending domain: " + name}},
+	})
+}
+
+func (p postmark) previewVerifyDKIM(ctx context.Context, args json.RawMessage) (json.RawMessage, error) {
+	return p.previewVerifyDomain(ctx, args, "验证 DKIM", "Verify DKIM")
+}
+
+func (p postmark) previewVerifyReturnPath(ctx context.Context, args json.RawMessage) (json.RawMessage, error) {
+	return p.previewVerifyDomain(ctx, args, "验证退信地址", "Verify return path")
+}
+
 // Resource actions expand $id to a string. Existing callers can still pass an integer.
 func deleteDomainID(raw json.RawMessage) (int64, error) {
 	var id int64
@@ -164,6 +197,14 @@ func deleteDomainID(raw json.RawMessage) (int64, error) {
 		return 0, &InputFieldError{Field: "domainId"}
 	}
 	if id <= 0 {
+		return 0, &InputFieldError{Field: "domainId"}
+	}
+	return id, nil
+}
+
+func verifyDomainID(raw json.RawMessage) (int64, error) {
+	var id int64
+	if len(raw) == 0 || raw[0] == '"' || json.Unmarshal(raw, &id) != nil || id <= 0 {
 		return 0, &InputFieldError{Field: "domainId"}
 	}
 	return id, nil

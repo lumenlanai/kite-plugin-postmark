@@ -30,6 +30,8 @@ func TestContract(t *testing.T) {
 		{"create_domain", `{"name":""}`, "name"},
 		{"verify_dkim", `{"domainId":0}`, "domainId"},
 		{"verify_return_path", `{"domainId":0}`, "domainId"},
+		{"preview_verify_dkim", `{"domainId":0}`, "domainId"},
+		{"preview_verify_return_path", `{"domainId":0}`, "domainId"},
 		{"preview_delete_domain", `{"domainId":0}`, "domainId"},
 		{"delete_domain", `{"domainId":0}`, "domainId"},
 	} {
@@ -78,6 +80,13 @@ func TestResourceActionManifest(t *testing.T) {
 	createDomain := m.Tools["create_domain"]
 	if !reflect.DeepEqual(createDomain.Creates, []string{"mail_domain"}) {
 		t.Fatalf("create_domain creates = %v, want [mail_domain]", createDomain.Creates)
+	}
+	for _, name := range []string{"verify_dkim", "verify_return_path"} {
+		previewName := "preview_" + name
+		preview := m.Tools[previewName]
+		if m.Tools[name].PreviewTool != previewName || preview.Risk != "read" || !preview.Internal {
+			t.Fatalf("%s preview must be the internal read tool %s", name, previewName)
+		}
 	}
 	want := map[string]*manifest.ResourceAction{
 		"delete_domain": {Action: "delete", Kinds: []string{"mail_domain"}, Arguments: map[string]json.RawMessage{

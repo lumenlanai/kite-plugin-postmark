@@ -37,17 +37,19 @@ func TestToolSchemas(t *testing.T) {
 	if err := json.Unmarshal(data, &reply); err != nil {
 		t.Fatal(err)
 	}
-	const domain = `{"type":"object","properties":{"domainId":{"type":"integer"}},"required":["domainId"],"additionalProperties":false}`
-	const deleting = `{"type":"object","properties":{"domainId":{"anyOf":[{"type":"integer"},{"type":"string","pattern":"^[0-9]+$"}]}},"required":["domainId"],"additionalProperties":false}`
+	const domain = `{"type":"object","properties":{"domainId":{"type":"integer","title":"Domain ID","description":"Postmark sending domain ID."}},"required":["domainId"],"additionalProperties":false}`
+	const deleting = `{"type":"object","properties":{"domainId":{"anyOf":[{"type":"integer"},{"type":"string","pattern":"^[0-9]+$"}],"title":"Domain ID","description":"Postmark sending domain ID, as a positive integer or numeric string."}},"required":["domainId"],"additionalProperties":false}`
 	want := map[string]string{
-		"get_account":           `{"type":"object","properties":{},"additionalProperties":false}`,
-		"list_resources":        `{"type":"object","properties":{"kind":{"type":"string","enum":["","mail_domain"]},"cursor":{"type":"string"}},"additionalProperties":false}`,
-		"get_domain":            domain,
-		"create_domain":         `{"type":"object","properties":{"name":{"type":"string","title":"Domain"}},"required":["name"],"additionalProperties":false}`,
-		"verify_dkim":           domain,
-		"verify_return_path":    domain,
-		"preview_delete_domain": deleting,
-		"delete_domain":         deleting,
+		"get_account":                `{"type":"object","properties":{},"additionalProperties":false}`,
+		"list_resources":             `{"type":"object","properties":{"kind":{"type":"string","enum":["","mail_domain"],"description":"Resource kind; omit or use mail_domain."},"cursor":{"type":"string","description":"Page number returned as next by the previous list_resources call."}},"additionalProperties":false}`,
+		"get_domain":                 domain,
+		"create_domain":              `{"type":"object","properties":{"name":{"type":"string","title":"Domain","description":"Sending domain name to create."}},"required":["name"],"additionalProperties":false}`,
+		"verify_dkim":                domain,
+		"verify_return_path":         domain,
+		"preview_verify_dkim":        domain,
+		"preview_verify_return_path": domain,
+		"preview_delete_domain":      deleting,
+		"delete_domain":              deleting,
 	}
 	for _, tool := range reply.Result.Tools {
 		schema, ok := want[tool.Name]
@@ -153,6 +155,64 @@ func TestWriteAndDeleteTools(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("preview_verify_domains", func(t *testing.T) {
+		for _, action := range []struct{ name, tool, summaryZH, summaryEN string }{
+			{"verify_dkim", "preview_verify_dkim", "验证 DKIM", "Verify DKIM"},
+			{"verify_return_path", "preview_verify_return_path", "验证退信地址", "Verify return path"},
+		} {
+			t.Run(action.name, func(t *testing.T) {
+				wantPreview := fmt.Sprintf(`{"summary":{"zh":%q,"en":%q},"lines":[{"zh":"发信域名：example.test","en":"Sending domain: example.test"}]}`, action.summaryZH, action.summaryEN)
+				for _, test := range []struct {
+					name, args string
+					status     int
+					response   string
+					frozen     bool
+					wantCode   string
+				}{
+					{"valid target", `{"domainId":7}`, 200, upstreamDomain, false, ""},
+					{"trimmed domain name", `{"domainId":7}`, 200, `{"ID":7,"Name":"  example.test  "}`, false, ""},
+					{"mismatched domain ID", `{"domainId":7}`, 200, `{"ID":8,"Name":"example.test"}`, false, "ops_upstream_rejected"},
+					{"blank domain name", `{"domainId":7}`, 200, `{"ID":7,"Name":" \t "}`, false, "ops_upstream_rejected"},
+					{"empty domain name", `{"domainId":7}`, 200, `{"ID":7,"Name":""}`, false, "ops_upstream_rejected"},
+					{"missing frozen target", `{"domainId":7}`, 404, `{"ErrorCode":12,"Message":"no domain"}`, true, "ops_preview_stale"},
+					{"missing initial target", `{"domainId":7}`, 404, `{"ErrorCode":12,"Message":"no domain"}`, false, "not_found"},
+				} {
+					t.Run(test.name, func(t *testing.T) {
+						plugin := fixtureServer(t, &vendorExchange{"GET", "/domains/7", "", test.status, test.response})
+						meta := map[string]json.RawMessage{}
+						if test.frozen {
+							meta[server.MetaPreview] = json.RawMessage(wantPreview)
+						}
+						result := callMCPWithMeta(t, plugin, action.tool, test.args, meta)
+						if test.wantCode == "" {
+							assertSuccess(t, result, wantPreview)
+							return
+						}
+						want := map[string]any{"code": test.wantCode}
+						if !result.IsError || !reflect.DeepEqual(decodeJSON(t, result.StructuredContent), want) {
+							t.Fatalf("preview result = %s, want error %s", result.StructuredContent, test.wantCode)
+						}
+					})
+				}
+				for _, test := range []struct{ name, args string }{
+					{"zero domain ID", `{"domainId":0}`},
+					{"negative domain ID", `{"domainId":-1}`},
+					{"string domain ID", `{"domainId":"7"}`},
+					{"missing domain ID", `{}`},
+				} {
+					t.Run(test.name, func(t *testing.T) {
+						plugin := fixtureServer(t, nil)
+						result := callMCP(t, plugin, action.tool, test.args)
+						want := map[string]any{"code": "mcp_input_invalid", "field": "domainId"}
+						if !result.IsError || !reflect.DeepEqual(decodeJSON(t, result.StructuredContent), want) {
+							t.Fatalf("preview result = %s, want input error", result.StructuredContent)
+						}
+					})
+				}
+			})
+		}
+	})
 }
 
 func TestErrors(t *testing.T) {
@@ -169,6 +229,10 @@ func TestErrors(t *testing.T) {
 			&vendorExchange{"GET", "/domains/7", "", 404, `{"ErrorCode":12,"Message":"no domain"}`}},
 		{"malformed reply", "get_domain", `{"domainId":7}`, "ops_outcome_unknown", "",
 			&vendorExchange{"GET", "/domains/7", "", 200, `not JSON`}},
+		{"preview vendor permission", "preview_verify_dkim", `{"domainId":7}`, "ops_permission_denied", "",
+			&vendorExchange{"GET", "/domains/7", "", 401, `{"ErrorCode":10,"Message":"bad token"}`}},
+		{"preview vendor failure", "preview_verify_return_path", `{"domainId":7}`, "ops_outcome_unknown", "",
+			&vendorExchange{"GET", "/domains/7", "", 503, `{"ErrorCode":1,"Message":"unavailable"}`}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			plugin := fixtureServer(t, test.upstream)
